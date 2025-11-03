@@ -1035,11 +1035,19 @@ function tllFileMapRead () {
 
 // Select type of PDF
 function showPDF (pseudoUrl, external) {
-  if (external == 'true') { // a string, not a boolean
+  console.log('showPDF called with:', pseudoUrl, 'external:', external)
+  if (external == 'true') {
     localURL = 'http://localhost:' + dioSettings.port + '/' + pseudoUrl
     shell.openExternal(localURL)
     return
   }
+  
+  // Handle pdf-viewer.html URLs by extracting the actual PDF file
+  var pdfViewerMatch = pseudoUrl.match(/pdf-viewer\.html\?file=(.*?)&page=(\d+)/)
+  if (pdfViewerMatch) {
+    pseudoUrl = pdfViewerMatch[1] + '?page=' + pdfViewerMatch[2]
+  }
+  
   var m = pseudoUrl.match(/^tll-pdf\/(.*?)\.pdf/)
   if (m) {
     vol = m[1]

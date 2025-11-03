@@ -1,0 +1,100 @@
+<!-- This application includes PDF.js (https://mozilla.github.io/pdf.js/),
+     licensed under the Apache License 2.0. See LICENSE file. -->
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes">
+  <title>PDF viewer</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 10px;
+      overflow-x: auto;
+    }
+    #canvasContainer {
+      display: inline-block;
+    }
+    canvas {
+      /* This scales down the display without losing resolution */
+      width: 100% !important;
+      height: auto !important;
+      display: block;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvasContainer"></div>
+  <script src="./pdf.min.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const file = params.get('file');
+    const pageNum = parseInt(params.get('page') || '1', 10);
+    if (!file) {
+      document.body.innerText = 'No file specified';
+      throw new Error('no file');
+    }
+    
+    // Determine scale based on which PDF is being loaded
+    // Latin dicts look good at high scale
+    const isPowellPDF = file.includes('powell.pdf');
+    const isCunliffePDF = file.includes('cunliffe.pdf');
+    const renderScale = isPowellPDF ? 2.5 : 
+                    isCunliffePDF ? 3.0 : 
+                    2.0;
+    
+    const container = document.getElementById('canvasContainer');
+    // Configure PDF.js
+    pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
+    pdfjsLib.getDocument(file).promise.then(pdf => {
+      const totalPages = pdf.numPages;
+      
+      // Calculate start page (one before requested, but not less than 1)
+      const startPage = Math.max(1, pageNum - 1);
+      
+      // Calculate how many pages to load (up to 4 total: one before, target, two after)
+      const maxPagesToLoad = 4;
+      const pagesToLoad = Math.min(maxPagesToLoad, totalPages - startPage + 1);
+      
+      // Load and render each page sequentially
+      const renderPromises = [];
+      let targetCanvas = null;
+      
+      for (let i = 0; i < pagesToLoad; i++) {
+        const currentPage = startPage + i;
+        renderPromises.push(
+          pdf.getPage(currentPage).then(page => {
+            // Use appropriate scale based on PDF type
+            const scale = renderScale;
+            const viewport = page.getViewport({ scale });
+            const canvas = document.createElement('canvas');
+            
+            // Set canvas to high resolution
+            canvas.width = viewport.width; 
+            canvas.height = viewport.height;
+            
+            container.appendChild(canvas);
+            
+            // Mark the target canvas (the one matching the requested page number)
+            if (currentPage === pageNum) {
+              targetCanvas = canvas;
+            }
+            
+            return page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          })
+        );
+      }
+      
+      return Promise.all(renderPromises).then(() => {
+        // After all pages are rendered, scroll to the target page
+        if (targetCanvas) {
+          targetCanvas.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
+      });
+    }).catch(err => {
+      container.innerText = 'Error loading PDF: ' + err;
+    });
+  </script>
+</body>
+</html>

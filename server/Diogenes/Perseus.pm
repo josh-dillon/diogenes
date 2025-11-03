@@ -463,9 +463,24 @@ my $munge_ls_lemma = sub {
     my $text = shift;
     $text =~ s/&lt;/</g;
     $text =~ s/&gt;/>/g;
-    $text =~ s/\_/&#x304;/g;
-    $text =~ s/\^/&#x306;/g;
+    # Use Unicode combining characters for macrons/breves
+    $text =~ s/\_/\x{0304}/g;  # combining macron U+0304
+    $text =~ s/\^/\x{0306}/g;  # combining breve U+0306
     $text =~ s/#?(\d)$/ $1/g;
+    # Normalize to precomposed form (NFC) for better font compatibility
+    $text = NFC($text);
+    return $text;
+};
+
+# Helper function to convert HTML entity strings to Unicode for display
+# beta_to_utf8 outputs strings like "&#x304;" which need to be converted
+# to actual Unicode combining characters before NFC normalization can work
+my $html_entities_to_unicode = sub {
+    my $text = shift;
+    # Convert HTML numeric entities to actual Unicode characters
+    $text =~ s/&#x0*304;/\x{0304}/g;  # combining macron
+    $text =~ s/&#x0*306;/\x{0306}/g;  # combining breve
+    $text =~ s/&nbsp;/ /g;            # non-breaking space
     return $text;
 };
 
@@ -771,6 +786,11 @@ my $do_lookup = sub {
 my $format_analysis = sub {
     my $anl = shift;
     $query = $beta_to_utf8->($query) if $lang eq 'grk';
+    # Convert HTML entities to Unicode and normalize for Greek display
+    if ($lang eq 'grk') {
+        $query = $html_entities_to_unicode->($query);
+        $query = NFC($query);
+    }
     my (@out, @suppl);
 #     print "\n\n$anl\n\n";
     while ($anl =~ m/{([^\}]+)}((?:\[\d+\])*)/g) {
@@ -780,6 +800,11 @@ my $format_analysis = sub {
         if ($entry =~ m/^(\d+) (\d) (.*?)\t(.*?)\t(.*?)$/) {
             my ($dict, $conf, $lemma, $trans, $info) = ($1, $2, $3, $4, $5);
             $lemma = $beta_to_utf8->($lemma) if $lang eq 'grk';
+            # Convert HTML entities to Unicode and normalize for Greek display
+            if ($lang eq 'grk') {
+                $lemma = $html_entities_to_unicode->($lemma);
+                $lemma = NFC($lemma);
+            }
             $lemma = $munge_ls_lemma->($lemma) if $lang eq 'lat';
             # The greek-analyses.txt file is subtly utf8, as the short defs include some Unicode punctuation.
             $trans = Encode::decode('utf-8', $trans);
@@ -798,6 +823,10 @@ my $format_analysis = sub {
         }
     }
     my (@dicts, %conf);
+    
+    # Disable CGI.pm's auto-escaping to allow Unicode precomposed characters
+    $f->autoEscape(0);
+    
     if (scalar @out == 1) {
         my ($dict, $conf, $lemma) = @{ $out[0] };
         print $f->h1("Perseus analysis of $query:");
@@ -816,6 +845,10 @@ my $format_analysis = sub {
         }
         print "</ol>";
     }
+    
+    # Re-enable CGI.pm's auto-escaping
+    $f->autoEscape(1);
+    
     if (@suppl) {
         for (@suppl) {
             unless (exists $conf{$_}) {
